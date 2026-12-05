@@ -11,7 +11,7 @@ from components import (
     get_session, get_currency, format_price, fetch_data, 
     add_indicators, calculate_metrics, create_price_chart,
     create_volume_chart, create_rsi_chart, create_macd_chart,
-    styled_metric
+    evaluate_buying_point, styled_metric
 )
 from styles import apply_minimal_style, COLORS
 
@@ -37,7 +37,7 @@ with st.sidebar:
     
     period = st.selectbox("Time Period", 
                             ['1d', '1wk', '1mo', '3mo', '6mo', '1y', '2y', '5y'], 
-                            index=2)
+                            index=3)
     
     chart_type = st.selectbox("Chart Type", ['Candlestick', 'Line'])
     
@@ -102,6 +102,25 @@ if st.sidebar.button("Update Dashboard", type="primary", use_container_width=Tru
                         st.plotly_chart(fig_vol, use_container_width=True)
                 
                 with tab2:
+                    st.subheader("Buying Point Suggestion")
+                    buy_eval = evaluate_buying_point(data)
+                    bp_col1, bp_col2 = st.columns(2)
+
+                    with bp_col1:
+                        score_text = f"{buy_eval['verdict']} (Score: {buy_eval['score']}/{buy_eval['max_score']})" if buy_eval['max_score'] > 0 else buy_eval['verdict']
+                        styled_metric(score_text, buy_eval['color'], buy_eval['text_color'])
+                        if buy_eval['entry_low'] is not None and buy_eval['entry_high'] is not None:
+                            st.metric(
+                                "Reference Pullback Zone",
+                                f"{format_price(buy_eval['entry_low'], currency)} - {format_price(buy_eval['entry_high'], currency)}"
+                            )
+                        st.caption("Educational technical indicator summary — not financial advice.")
+
+                    with bp_col2:
+                        for sig_text, sig_bg, sig_fg in buy_eval['signals']:
+                            styled_metric(sig_text, sig_bg, sig_fg)
+
+                    st.markdown("---")
                     col1, col2 = st.columns(2)
                     
                     # RSI
@@ -147,10 +166,13 @@ if st.sidebar.button("Update Dashboard", type="primary", use_container_width=Tru
                         if 'SMA_20' in data.columns and 'SMA_50' in data.columns:
                             sma20 = data['SMA_20'].iloc[-1]
                             sma50 = data['SMA_50'].iloc[-1]
-                            if sma20 > sma50:
-                                styled_metric("MA Signal: Bullish", COLORS['success'], COLORS['text_primary'])
+                            if pd.notna(sma20) and pd.notna(sma50):
+                                if sma20 > sma50:
+                                    styled_metric("MA Signal: Bullish", COLORS['success'], COLORS['text_primary'])
+                                else:
+                                    styled_metric("MA Signal: Bearish", COLORS['danger'], COLORS['text_primary'])
                             else:
-                                styled_metric("MA Signal: Bearish", COLORS['danger'], COLORS['text_primary'])
+                                styled_metric("MA Signal: Need 50+ bars (use 3mo+)", COLORS['bg_tertiary'], COLORS['text_secondary'])
 
                         # Volume analysis
                         avg_vol = data['Volume'].mean()

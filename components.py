@@ -378,6 +378,121 @@ def create_macd_chart(data):
     
     return fig
 
+def evaluate_buying_point(data):
+    """Evaluate technical indicators to generate a buying-point suggestion."""
+    if data.empty:
+        return {
+            'verdict': 'Insufficient Data',
+            'color': COLORS['bg_tertiary'],
+            'text_color': COLORS['text_secondary'],
+            'score': 0,
+            'max_score': 0,
+            'entry_low': None,
+            'entry_high': None,
+            'signals': []
+        }
+
+    latest = data.iloc[-1]
+    close = latest['Close'] if 'Close' in data.columns and pd.notna(latest['Close']) else None
+    rsi = latest['RSI'] if 'RSI' in data.columns and pd.notna(latest['RSI']) else None
+    sma20 = latest['SMA_20'] if 'SMA_20' in data.columns and pd.notna(latest['SMA_20']) else None
+    sma50 = latest['SMA_50'] if 'SMA_50' in data.columns and pd.notna(latest['SMA_50']) else None
+    bb_lower = latest['BB_Lower'] if 'BB_Lower' in data.columns and pd.notna(latest['BB_Lower']) else None
+    bb_middle = latest['BB_Middle'] if 'BB_Middle' in data.columns and pd.notna(latest['BB_Middle']) else None
+    bb_upper = latest['BB_Upper'] if 'BB_Upper' in data.columns and pd.notna(latest['BB_Upper']) else None
+    macd = latest['MACD'] if 'MACD' in data.columns and pd.notna(latest['MACD']) else None
+    macd_sig = latest['MACD_Signal'] if 'MACD_Signal' in data.columns and pd.notna(latest['MACD_Signal']) else None
+
+    score = 0
+    max_score = 0
+    signals = []
+
+    if rsi is not None:
+        max_score += 1
+        if rsi <= 35:
+            score += 1
+            signals.append((f"RSI ({rsi:.1f}): Oversold pullback zone", COLORS['success'], COLORS['text_primary']))
+        elif rsi <= 50:
+            score += 1
+            signals.append((f"RSI ({rsi:.1f}): Reasonable entry momentum", COLORS['info'], COLORS['text_primary']))
+        elif rsi >= 70:
+            score -= 1
+            signals.append((f"RSI ({rsi:.1f}): Overbought — avoid chasing", COLORS['warning'], COLORS['text_primary']))
+        else:
+            signals.append((f"RSI ({rsi:.1f}): Neutral momentum", COLORS['bg_tertiary'], COLORS['text_secondary']))
+
+    if close is not None and bb_lower is not None and bb_middle is not None and bb_upper is not None:
+        max_score += 1
+        if close <= bb_lower * 1.02:
+            score += 1
+            signals.append(("Bollinger: Near/below Lower Band (Dip zone)", COLORS['success'], COLORS['text_primary']))
+        elif close <= bb_middle:
+            score += 1
+            signals.append(("Bollinger: Below Middle Band (Value zone)", COLORS['info'], COLORS['text_primary']))
+        elif close >= bb_upper * 0.99:
+            score -= 1
+            signals.append(("Bollinger: Near/above Upper Band (Stretched)", COLORS['warning'], COLORS['text_primary']))
+        else:
+            signals.append(("Bollinger: Upper-middle range", COLORS['bg_tertiary'], COLORS['text_secondary']))
+
+    if sma20 is not None and sma50 is not None:
+        max_score += 1
+        if sma20 > sma50:
+            score += 1
+            signals.append(("Trend: Uptrend (SMA 20 > SMA 50)", COLORS['success'], COLORS['text_primary']))
+        else:
+            signals.append(("Trend: Downtrend (SMA 20 <= SMA 50)", COLORS['danger'], COLORS['text_primary']))
+
+    if macd is not None and macd_sig is not None:
+        max_score += 1
+        if macd > macd_sig:
+            score += 1
+            signals.append(("MACD: Bullish momentum (MACD > Signal)", COLORS['success'], COLORS['text_primary']))
+        else:
+            signals.append(("MACD: Bearish/weak momentum", COLORS['danger'], COLORS['text_primary']))
+
+    # Calculate reference pullback zone
+    recent_low = float(data['Low'].tail(20).min()) if 'Low' in data.columns and not data['Low'].tail(20).isna().all() else None
+    entry_low = bb_lower if bb_lower is not None else recent_low
+    if entry_low is not None and recent_low is not None:
+        entry_low = min(entry_low, recent_low)
+    entry_high = sma20 if (sma20 is not None and entry_low is not None and sma20 > entry_low) else (
+        entry_low * 1.03 if entry_low is not None else None
+    )
+
+    if max_score == 0:
+        verdict = "Insufficient Data (Select 3mo+ period)"
+        color = COLORS['bg_tertiary']
+        text_color = COLORS['text_secondary']
+    elif rsi is not None and rsi >= 70:
+        verdict = "Overbought — Wait for Pullback"
+        color = COLORS['warning']
+        text_color = COLORS['text_primary']
+    elif score >= 3:
+        verdict = "Strong Buy Watch"
+        color = COLORS['success']
+        text_color = COLORS['text_primary']
+    elif score >= 2:
+        verdict = "Accumulate / Watch"
+        color = COLORS['info']
+        text_color = COLORS['text_primary']
+    else:
+        verdict = "Wait / Neutral"
+        color = COLORS['bg_tertiary']
+        text_color = COLORS['text_secondary']
+
+    return {
+        'verdict': verdict,
+        'color': color,
+        'text_color': text_color,
+        'score': score,
+        'max_score': max_score,
+        'entry_low': entry_low,
+        'entry_high': entry_high,
+        'signals': signals
+    }
+
+
 def styled_metric(text, color_bg, color_text):
     """Create styled metric display"""
     st.markdown(
